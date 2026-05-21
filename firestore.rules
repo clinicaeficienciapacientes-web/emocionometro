@@ -1,0 +1,16 @@
+// firestore.rules
+// Cole isso em: Firebase Console → Firestore → Regras
+// (Acesso aberto por enquanto — adicione autenticação quando precisar)
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /patients/{patientId} {
+      allow read, write: if true;
+
+      match /weeks/{weekKey} {
+        allow read, write: if true;
+      }
+    }
+  }
+}
