@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef } from "react";
 import {
   collection, doc, getDocs, addDoc, deleteDoc,
-  setDoc, getDoc, query, orderBy, writeBatch,
+  setDoc, getDoc, query, orderBy, writeBatch, updateDoc,
 } from "firebase/firestore";
 import { db } from "./firebaseClient";
 
-/* ===================== DATA ===================== */
+const SENHA_TERAPEUTA = "terapia2026";
 
 const DAYS = [
   { key: "mon", short: "Seg", full: "Segunda-feira" },
@@ -57,17 +57,12 @@ const STRATEGIES = [
   { emoji: "💧", label: "Beber água"        },
 ];
 
-/* ===================== HELPERS ===================== */
-
 function getWeekKey(offsetWeeks = 0) {
   const d = new Date();
   d.setDate(d.getDate() + offsetWeeks * 7);
   const dow = d.getDay() || 7;
   d.setDate(d.getDate() - dow + 1);
-  const y  = d.getFullYear();
-  const m  = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${dd}`;
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 }
 
 function weekKeyToRange(key) {
@@ -78,54 +73,112 @@ function weekKeyToRange(key) {
   return `${fmt(mon)} – ${fmt(sun)}`;
 }
 
-/* ===================== SHARED COMPONENTS ===================== */
-
 function TArea({ value, onChange, placeholder, rows = 2 }) {
   return (
-    <textarea
-      value={value || ""}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      rows={rows}
-      style={{
-        width: "100%", border: "2px solid #ede0ff", borderRadius: 10,
-        padding: "8px 10px", fontSize: 13, color: "#333", resize: "none",
-        outline: "none", background: "#fafafa", fontFamily: "'Nunito', sans-serif",
-        transition: "border-color 0.2s", lineHeight: 1.5,
-      }}
+    <textarea value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={rows}
+      style={{ width: "100%", border: "2px solid #ede0ff", borderRadius: 10, padding: "8px 10px", fontSize: 13, color: "#333", resize: "none", outline: "none", background: "#fafafa", fontFamily: "'Nunito', sans-serif", transition: "border-color 0.2s", lineHeight: 1.5 }}
       onFocus={(e) => (e.target.style.borderColor = "#7c4dff")}
-      onBlur={(e)  => (e.target.style.borderColor = "#ede0ff")}
-    />
+      onBlur={(e)  => (e.target.style.borderColor = "#ede0ff")} />
   );
 }
 
 function SCard({ children, style = {} }) {
-  return (
-    <div style={{ background: "white", borderRadius: 16, padding: 14, marginBottom: 12, boxShadow: "0 2px 10px rgba(0,0,0,0.06)", ...style }}>
-      {children}
-    </div>
-  );
+  return <div style={{ background: "white", borderRadius: 16, padding: 14, marginBottom: 12, boxShadow: "0 2px 10px rgba(0,0,0,0.06)", ...style }}>{children}</div>;
 }
 
 function STitle({ icon, text }) {
+  return <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 800, fontSize: 13, color: "#4a1b8a", marginBottom: 10 }}><span style={{ fontSize: 16 }}>{icon}</span> {text}</div>;
+}
+
+// ── TELA DE LOGIN ────────────────────────────────────────────
+function LoginScreen({ onLoginTerapeuta, onLoginPaciente }) {
+  const [mode, setMode]   = useState(null); // "terapeuta" | "paciente"
+  const [pin, setPin]     = useState("");
+  const [erro, setErro]   = useState("");
+  const [patients, setPatients] = useState([]);
+  const [loading, setLoading]   = useState(false);
+
+  async function entrarTerapeuta() {
+    if (pin === SENHA_TERAPEUTA) { onLoginTerapeuta(); }
+    else { setErro("Senha incorreta!"); }
+  }
+
+  async function entrarPaciente() {
+    if (pin.length !== 4) { setErro("Digite 4 números!"); return; }
+    setLoading(true);
+    try {
+      const snap = await getDocs(collection(db, "patients"));
+      const found = snap.docs.find(d => d.data().pin === pin);
+      if (found) { onLoginPaciente({ id: found.id, ...found.data() }); }
+      else { setErro("PIN incorreto!"); }
+    } catch { setErro("Erro de conexão."); }
+    setLoading(false);
+  }
+
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 800, fontSize: 13, color: "#4a1b8a", marginBottom: 10 }}>
-      <span style={{ fontSize: 16 }}>{icon}</span> {text}
+    <div style={{ minHeight: "100vh", background: "linear-gradient(135deg, #7c4dff 0%, #e040fb 100%)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div style={{ background: "white", borderRadius: 24, padding: 32, width: "100%", maxWidth: 360, boxShadow: "0 20px 60px rgba(0,0,0,0.2)" }}>
+        <div style={{ textAlign: "center", marginBottom: 28 }}>
+          <div style={{ fontSize: 48, marginBottom: 8 }}>🧠</div>
+          <div style={{ fontFamily: "Fredoka One, cursive", fontSize: 28, color: "#4a1b8a" }}>Emocionômetro</div>
+          <div style={{ fontSize: 13, color: "#9e9e9e", marginTop: 4 }}>TCC — Registro Semanal</div>
+        </div>
+
+        {!mode ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <button onClick={() => setMode("paciente")}
+              style={{ background: "linear-gradient(135deg, #7c4dff, #e040fb)", color: "white", border: "none", borderRadius: 14, padding: "16px", fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: "Fredoka One, cursive" }}>
+              👦 Sou Paciente
+            </button>
+            <button onClick={() => setMode("terapeuta")}
+              style={{ background: "white", color: "#7c4dff", border: "2px solid #ede0ff", borderRadius: 14, padding: "16px", fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: "Fredoka One, cursive" }}>
+              👩‍⚕️ Sou Terapeuta
+            </button>
+          </div>
+        ) : (
+          <div>
+            <div style={{ fontFamily: "Fredoka One, cursive", fontSize: 18, color: "#4a1b8a", marginBottom: 16, textAlign: "center" }}>
+              {mode === "paciente" ? "👦 Digite seu PIN" : "👩‍⚕️ Senha da Terapeuta"}
+            </div>
+
+            <input
+              type={mode === "terapeuta" ? "password" : "number"}
+              value={pin}
+              onChange={(e) => { setPin(e.target.value); setErro(""); }}
+              placeholder={mode === "paciente" ? "4 números" : "senha"}
+              maxLength={mode === "paciente" ? 4 : 20}
+              style={{ width: "100%", border: "2px solid #ede0ff", borderRadius: 12, padding: "14px", fontSize: 24, textAlign: "center", outline: "none", fontFamily: "Fredoka One, cursive", letterSpacing: 8, marginBottom: 8 }}
+              onFocus={(e) => (e.target.style.borderColor = "#7c4dff")}
+              onBlur={(e)  => (e.target.style.borderColor = "#ede0ff")}
+              onKeyDown={(e) => e.key === "Enter" && (mode === "paciente" ? entrarPaciente() : entrarTerapeuta())}
+              autoFocus
+            />
+
+            {erro && <div style={{ color: "#ff4d4f", fontSize: 13, textAlign: "center", marginBottom: 8 }}>{erro}</div>}
+
+            <button onClick={mode === "paciente" ? entrarPaciente : entrarTerapeuta} disabled={loading}
+              style={{ width: "100%", background: "linear-gradient(135deg, #7c4dff, #e040fb)", color: "white", border: "none", borderRadius: 12, padding: 14, fontSize: 16, fontWeight: 800, cursor: "pointer", fontFamily: "Fredoka One, cursive", marginBottom: 10 }}>
+              {loading ? "Verificando..." : "Entrar →"}
+            </button>
+
+            <button onClick={() => { setMode(null); setPin(""); setErro(""); }}
+              style={{ width: "100%", background: "none", border: "none", color: "#9e9e9e", cursor: "pointer", fontSize: 13 }}>
+              ← Voltar
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-/* ===================== DAY MODAL ===================== */
-
+// ── DAY MODAL ────────────────────────────────────────────────
 function DayModal({ dayInfo, data = {}, onUpdate, onClose }) {
   return (
-    <div
-      style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(10,0,40,0.6)", display: "flex", alignItems: "flex-end", backdropFilter: "blur(4px)" }}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
+    <div style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(10,0,40,0.6)", display: "flex", alignItems: "flex-end", backdropFilter: "blur(4px)" }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div style={{ background: "#fff8f0", width: "100%", maxWidth: 560, margin: "0 auto", borderRadius: "24px 24px 0 0", maxHeight: "92vh", overflowY: "auto", padding: "12px 14px 40px", boxShadow: "0 -4px 40px rgba(124,77,255,0.25)" }}>
         <div style={{ width: 36, height: 4, background: "#ddd0ff", borderRadius: 2, margin: "0 auto 14px" }} />
-
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
           <div style={{ fontFamily: "Fredoka One, cursive", fontSize: 22, color: "#4a1b8a" }}>{dayInfo?.full}</div>
           <button onClick={onClose} style={{ background: "#f0e8ff", border: "none", borderRadius: "50%", width: 32, height: 32, cursor: "pointer", color: "#7c4dff", fontSize: 16, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>
@@ -173,10 +226,8 @@ function DayModal({ dayInfo, data = {}, onUpdate, onClose }) {
             {STRATEGIES.map((s, i) => {
               const sel = (data.strategies || []).includes(s.label);
               return (
-                <button key={i} onClick={() => {
-                  const cur = data.strategies || [];
-                  onUpdate("strategies", sel ? cur.filter((x) => x !== s.label) : [...cur, s.label]);
-                }} style={{ background: sel ? "#7c4dff" : "white", border: `2px solid ${sel ? "#7c4dff" : "#ede0ff"}`, borderRadius: 20, padding: "5px 10px", cursor: "pointer", fontSize: 12, fontWeight: 700, color: sel ? "white" : "#666", transition: "all 0.12s", display: "flex", alignItems: "center", gap: 4 }}>
+                <button key={i} onClick={() => { const cur = data.strategies || []; onUpdate("strategies", sel ? cur.filter((x) => x !== s.label) : [...cur, s.label]); }}
+                  style={{ background: sel ? "#7c4dff" : "white", border: `2px solid ${sel ? "#7c4dff" : "#ede0ff"}`, borderRadius: 20, padding: "5px 10px", cursor: "pointer", fontSize: 12, fontWeight: 700, color: sel ? "white" : "#666", transition: "all 0.12s", display: "flex", alignItems: "center", gap: 4 }}>
                   {s.emoji} {s.label}
                 </button>
               );
@@ -211,8 +262,7 @@ function DayModal({ dayInfo, data = {}, onUpdate, onClose }) {
   );
 }
 
-/* ===================== NEW PATIENT MODAL ===================== */
-
+// ── MODAL NOVO PACIENTE ──────────────────────────────────────
 function NewPatientModal({ form, onChange, onAdd, onClose, saving }) {
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 200, background: "rgba(10,0,40,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, backdropFilter: "blur(4px)" }}
@@ -225,22 +275,28 @@ function NewPatientModal({ form, onChange, onAdd, onClose, saving }) {
         ].map((f) => (
           <div key={f.key} style={{ marginBottom: 14 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: "#666", marginBottom: 5 }}>{f.label}</div>
-            <input
-              value={form[f.key]}
-              onChange={(e) => onChange({ ...form, [f.key]: e.target.value })}
-              placeholder={f.ph}
-              autoFocus={f.focus}
-              onKeyDown={(e) => { if (e.key === "Enter" && f.key === "objective") onAdd(); }}
+            <input value={form[f.key]} onChange={(e) => onChange({ ...form, [f.key]: e.target.value })} placeholder={f.ph} autoFocus={f.focus}
               style={{ width: "100%", border: "2px solid #ede0ff", borderRadius: 10, padding: "10px 12px", fontSize: 14, outline: "none", fontFamily: "'Nunito', sans-serif" }}
               onFocus={(e) => (e.target.style.borderColor = "#7c4dff")}
-              onBlur={(e)  => (e.target.style.borderColor = "#ede0ff")}
-            />
+              onBlur={(e)  => (e.target.style.borderColor = "#ede0ff")} />
           </div>
         ))}
-        <div style={{ display: "flex", gap: 10, marginTop: 6 }}>
+
+        {/* PIN */}
+        <div style={{ marginBottom: 18 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: "#666", marginBottom: 5 }}>PIN de acesso (4 números) *</div>
+          <input value={form.pin || ""} onChange={(e) => onChange({ ...form, pin: e.target.value.replace(/\D/g,"").slice(0,4) })}
+            placeholder="Ex: 1234" type="number" maxLength={4}
+            style={{ width: "100%", border: "2px solid #ede0ff", borderRadius: 10, padding: "10px 12px", fontSize: 22, outline: "none", fontFamily: "Fredoka One, cursive", textAlign: "center", letterSpacing: 8 }}
+            onFocus={(e) => (e.target.style.borderColor = "#7c4dff")}
+            onBlur={(e)  => (e.target.style.borderColor = "#ede0ff")} />
+          <div style={{ fontSize: 11, color: "#9e9e9e", marginTop: 4 }}>O paciente usa esse PIN para entrar no app</div>
+        </div>
+
+        <div style={{ display: "flex", gap: 10 }}>
           <button onClick={onClose} style={{ flex: 1, background: "#f5f5f5", border: "none", borderRadius: 12, padding: 12, cursor: "pointer", fontWeight: 700, fontSize: 14, color: "#757575" }}>Cancelar</button>
-          <button onClick={onAdd} disabled={!form.name.trim() || saving}
-            style={{ flex: 2, background: form.name.trim() ? "linear-gradient(135deg, #7c4dff 0%, #e040fb 100%)" : "#e0e0e0", border: "none", borderRadius: 12, padding: 12, cursor: form.name.trim() ? "pointer" : "not-allowed", fontFamily: "Fredoka One, cursive", fontSize: 16, color: "white" }}>
+          <button onClick={onAdd} disabled={!form.name.trim() || (form.pin || "").length !== 4 || saving}
+            style={{ flex: 2, background: form.name.trim() && (form.pin||"").length === 4 ? "linear-gradient(135deg, #7c4dff 0%, #e040fb 100%)" : "#e0e0e0", border: "none", borderRadius: 12, padding: 12, cursor: "pointer", fontFamily: "Fredoka One, cursive", fontSize: 16, color: "white" }}>
             {saving ? "Salvando..." : "Adicionar"}
           </button>
         </div>
@@ -249,51 +305,43 @@ function NewPatientModal({ form, onChange, onAdd, onClose, saving }) {
   );
 }
 
-/* ===================== HOME VIEW ===================== */
-
-function HomeView({ patients, onSelect, onDelete, onAdd }) {
+// ── HOME (TERAPEUTA) ─────────────────────────────────────────
+function HomeView({ patients, onSelect, onDelete, onAdd, onLogout }) {
   return (
     <div>
       <div style={{ background: "linear-gradient(135deg, #7c4dff 0%, #e040fb 100%)", padding: "44px 20px 32px", color: "white" }}>
-        <div style={{ fontFamily: "Fredoka One, cursive", fontSize: 38, lineHeight: 1 }}>🧠 Emocionômetro</div>
-        <div style={{ fontSize: 14, opacity: 0.85, marginTop: 6 }}>Registro Semanal — Terapia Cognitivo-Comportamental</div>
-        <div style={{ marginTop: 8, fontSize: 13, opacity: 0.7, fontStyle: "italic" }}>Observe, registre e cuide das suas emoções</div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+          <div>
+            <div style={{ fontFamily: "Fredoka One, cursive", fontSize: 32, lineHeight: 1 }}>🧠 Emocionômetro</div>
+            <div style={{ fontSize: 13, opacity: 0.8, marginTop: 6 }}>Painel da Terapeuta</div>
+          </div>
+          <button onClick={onLogout} style={{ background: "rgba(255,255,255,0.2)", border: "none", borderRadius: 20, padding: "6px 14px", color: "white", fontSize: 12, cursor: "pointer", fontWeight: 700 }}>Sair</button>
+        </div>
       </div>
-
       <div style={{ padding: "20px 16px 32px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <div style={{ fontFamily: "Fredoka One, cursive", fontSize: 20, color: "#4a1b8a" }}>
-            Pacientes {patients.length > 0 && `(${patients.length})`}
-          </div>
-          <button onClick={onAdd}
-            style={{ background: "linear-gradient(135deg, #7c4dff, #e040fb)", color: "white", border: "none", borderRadius: 20, padding: "8px 18px", fontWeight: 800, fontSize: 13, cursor: "pointer", boxShadow: "0 2px 10px rgba(124,77,255,0.35)", transition: "all 0.2s" }}
-            onMouseEnter={(e) => (e.currentTarget.style.transform = "translateY(-1px)")}
-            onMouseLeave={(e) => (e.currentTarget.style.transform = "")}>
-            + Novo Paciente
-          </button>
+          <div style={{ fontFamily: "Fredoka One, cursive", fontSize: 20, color: "#4a1b8a" }}>Pacientes {patients.length > 0 && `(${patients.length})`}</div>
+          <button onClick={onAdd} style={{ background: "linear-gradient(135deg, #7c4dff, #e040fb)", color: "white", border: "none", borderRadius: 20, padding: "8px 18px", fontWeight: 800, fontSize: 13, cursor: "pointer" }}>+ Novo</button>
         </div>
-
         {patients.length === 0 ? (
           <div style={{ textAlign: "center", padding: "56px 20px", color: "#9e9e9e" }}>
             <div style={{ fontSize: 64, marginBottom: 14 }}>👥</div>
             <div style={{ fontWeight: 800, fontSize: 18, color: "#c9b3ff", marginBottom: 8 }}>Nenhum paciente ainda</div>
-            <div style={{ fontSize: 14 }}>Clique em "+ Novo Paciente" para começar</div>
+            <div style={{ fontSize: 14 }}>Clique em "+ Novo" para começar</div>
           </div>
         ) : (
           patients.map((p) => (
             <div key={p.id} onClick={() => onSelect(p)}
               style={{ background: "white", borderRadius: 16, padding: "14px 16px", marginBottom: 10, cursor: "pointer", boxShadow: "0 2px 12px rgba(0,0,0,0.07)", display: "flex", alignItems: "center", gap: 12, transition: "all 0.2s", border: "2px solid transparent" }}
-              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.boxShadow = "0 8px 24px rgba(124,77,255,0.15)"; e.currentTarget.style.borderColor = "#ede0ff"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 2px 12px rgba(0,0,0,0.07)"; e.currentTarget.style.borderColor = "transparent"; }}>
+              onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-2px)"; e.currentTarget.style.borderColor = "#ede0ff"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.borderColor = "transparent"; }}>
               <div style={{ width: 50, height: 50, borderRadius: "50%", background: "linear-gradient(135deg, #7c4dff, #e040fb)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22, color: "white", fontFamily: "Fredoka One, cursive", flexShrink: 0 }}>
                 {p.name.charAt(0).toUpperCase()}
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 800, fontSize: 16, color: "#1a1a2e" }}>{p.name}</div>
                 {p.objective && <div style={{ fontSize: 12, color: "#7c4dff", marginTop: 2, fontWeight: 600 }}>🎯 {p.objective}</div>}
-                <div style={{ fontSize: 11, color: "#bdbdbd", marginTop: 3 }}>
-                  Desde {new Date(p.since).toLocaleDateString("pt-BR")}
-                </div>
+                <div style={{ fontSize: 11, color: "#bdbdbd", marginTop: 3 }}>PIN: <b>{p.pin}</b> · Desde {new Date(p.since).toLocaleDateString("pt-BR")}</div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
                 <span style={{ color: "#c9b3ff", fontSize: 24 }}>›</span>
@@ -305,19 +353,13 @@ function HomeView({ patients, onSelect, onDelete, onAdd }) {
             </div>
           ))
         )}
-
-        <div style={{ marginTop: 24, background: "linear-gradient(135deg, #f3e5ff, #ffe0f7)", borderRadius: 16, padding: "14px 16px", fontSize: 13, color: "#7c4dff", fontWeight: 700, textAlign: "center", lineHeight: 1.7 }}>
-          💜 Todas as emoções são importantes.<br />
-          Elas passam e podemos aprender a lidar com elas!
-        </div>
       </div>
     </div>
   );
 }
 
-/* ===================== WEEK VIEW ===================== */
-
-function WeekView({ patient, weekKey, weekOff, onWeekChange, weekData, onOpenDay, onUpdateReflection, onBack, saving }) {
+// ── WEEK VIEW ────────────────────────────────────────────────
+function WeekView({ patient, weekKey, weekOff, onWeekChange, weekData, onOpenDay, onUpdateReflection, onBack, saving, isTerapeuta }) {
   const range  = weekKeyToRange(weekKey);
   const ref    = weekData.reflection || {};
   const filled = DAYS.filter((d) => weekData[d.key]?.emotion).length;
@@ -333,19 +375,14 @@ function WeekView({ patient, weekKey, weekOff, onWeekChange, weekData, onOpenDay
           </div>
           {saving && <div style={{ fontSize: 11, opacity: 0.7, fontStyle: "italic" }}>💾 salvando...</div>}
         </div>
-
         <div style={{ background: "rgba(255,255,255,0.15)", borderRadius: 12, padding: "9px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
           <button onClick={() => onWeekChange(-1)} style={{ background: "none", border: "none", cursor: "pointer", color: "white", fontSize: 26, padding: "0 4px", lineHeight: 1 }}>‹</button>
           <div style={{ textAlign: "center" }}>
-            <div style={{ fontWeight: 800, fontSize: 14 }}>
-              {weekOff === 0 ? "✨ Esta semana" : weekOff === -1 ? "Semana passada" : `${Math.abs(weekOff)} semanas atrás`}
-            </div>
+            <div style={{ fontWeight: 800, fontSize: 14 }}>{weekOff === 0 ? "✨ Esta semana" : weekOff === -1 ? "Semana passada" : `${Math.abs(weekOff)} semanas atrás`}</div>
             <div style={{ fontSize: 12, opacity: 0.75, marginTop: 1 }}>{range}</div>
           </div>
-          <button onClick={() => onWeekChange(1)} disabled={weekOff >= 0}
-            style={{ background: "none", border: "none", cursor: weekOff >= 0 ? "not-allowed" : "pointer", color: weekOff >= 0 ? "rgba(255,255,255,0.25)" : "white", fontSize: 26, padding: "0 4px", lineHeight: 1 }}>›</button>
+          <button onClick={() => onWeekChange(1)} disabled={weekOff >= 0} style={{ background: "none", border: "none", cursor: weekOff >= 0 ? "not-allowed" : "pointer", color: weekOff >= 0 ? "rgba(255,255,255,0.25)" : "white", fontSize: 26, padding: "0 4px", lineHeight: 1 }}>›</button>
         </div>
-
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <div style={{ flex: 1, height: 6, background: "rgba(255,255,255,0.2)", borderRadius: 3, overflow: "hidden" }}>
             <div style={{ height: "100%", background: "white", width: `${(filled / 7) * 100}%`, borderRadius: 3, transition: "width 0.5s ease" }} />
@@ -358,19 +395,18 @@ function WeekView({ patient, weekKey, weekOff, onWeekChange, weekData, onOpenDay
         <div style={{ fontFamily: "Fredoka One, cursive", fontSize: 17, color: "#4a1b8a", marginBottom: 10 }}>📅 Registro Diário</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6, marginBottom: 14 }}>
           {DAYS.map((day) => {
-            const d     = weekData[day.key] || {};
-            const emo   = EMOTIONS.find((e) => e.id === d.emotion);
+            const d = weekData[day.key] || {};
+            const emo = EMOTIONS.find((e) => e.id === d.emotion);
             const inten = d.intensity != null ? INTENSITY[d.intensity] : null;
             const hasAny = !!d.emotion || d.intensity != null;
             return (
               <div key={day.key} onClick={() => onOpenDay(day.key)}
                 style={{ background: hasAny ? "white" : "#f5f0ff", border: `2px solid ${inten ? inten.color + "99" : hasAny ? "#c9b3ff" : "#e8e0ff"}`, borderRadius: 12, padding: "8px 3px", cursor: "pointer", textAlign: "center", transition: "all 0.15s", boxShadow: hasAny ? `0 2px 8px ${(inten?.color || "#7c4dff")}25` : "none" }}
-                onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-3px)"; e.currentTarget.style.boxShadow = `0 6px 16px ${(inten?.color || "#7c4dff")}44`; }}
-                onMouseLeave={(e) => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = hasAny ? `0 2px 8px ${(inten?.color || "#7c4dff")}25` : "none"; }}>
+                onMouseEnter={(e) => { e.currentTarget.style.transform = "translateY(-3px)"; }}
+                onMouseLeave={(e) => { e.currentTarget.style.transform = ""; }}>
                 <div style={{ fontSize: 10, fontWeight: 700, color: "#9e9e9e", marginBottom: 5 }}>{day.short}</div>
                 <div style={{ fontSize: emo ? 22 : 16 }}>{emo ? emo.emoji : "＋"}</div>
-                {inten != null
-                  ? <div style={{ fontSize: 12, fontWeight: 800, color: inten.color, marginTop: 3 }}>{d.intensity}</div>
+                {inten != null ? <div style={{ fontSize: 12, fontWeight: 800, color: inten.color, marginTop: 3 }}>{d.intensity}</div>
                   : <div style={{ fontSize: 9, color: "#c9b3ff", marginTop: 3 }}>{hasAny ? "" : "vazio"}</div>}
               </div>
             );
@@ -382,9 +418,9 @@ function WeekView({ patient, weekKey, weekOff, onWeekChange, weekData, onOpenDay
             <STitle icon="📊" text="Intensidade na Semana" />
             <div style={{ display: "flex", gap: 4, alignItems: "flex-end", height: 72 }}>
               {DAYS.map((day) => {
-                const d     = weekData[day.key] || {};
+                const d = weekData[day.key] || {};
                 const inten = d.intensity != null ? INTENSITY[d.intensity] : null;
-                const barH  = d.intensity != null ? Math.max((d.intensity / 10) * 56, 4) : 0;
+                const barH = d.intensity != null ? Math.max((d.intensity / 10) * 56, 4) : 0;
                 return (
                   <div key={day.key} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
                     {d.intensity != null && <div style={{ fontSize: 10, fontWeight: 800, color: inten?.color }}>{d.intensity}</div>}
@@ -420,206 +456,141 @@ function WeekView({ patient, weekKey, weekOff, onWeekChange, weekData, onOpenDay
           ].map((q) => (
             <div key={q.key} style={{ marginBottom: 12 }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: "#555", marginBottom: 5 }}>{q.emoji} {q.label}</div>
-              <textarea
-                value={ref[q.key] || ""}
-                onChange={(e) => onUpdateReflection(q.key, e.target.value)}
-                placeholder="Escreva aqui..."
-                rows={2}
+              <textarea value={ref[q.key] || ""} onChange={(e) => onUpdateReflection(q.key, e.target.value)} placeholder="Escreva aqui..." rows={2}
                 style={{ width: "100%", border: "2px solid #ede0ff", borderRadius: 10, padding: "8px 10px", fontSize: 13, color: "#333", resize: "none", outline: "none", background: "#fafafa", fontFamily: "'Nunito', sans-serif", lineHeight: 1.5 }}
                 onFocus={(e) => (e.target.style.borderColor = "#7c4dff")}
-                onBlur={(e)  => (e.target.style.borderColor = "#ede0ff")}
-              />
+                onBlur={(e)  => (e.target.style.borderColor = "#ede0ff")} />
             </div>
           ))}
         </SCard>
+
+        <div style={{ textAlign: "center", padding: "8px 0", fontSize: 13, color: "#9e9e9e" }}>
+          💜 Todas as emoções são importantes!
+        </div>
       </div>
     </div>
   );
 }
 
-/* ===================== MAIN APP ===================== */
-
+// ── MAIN APP ─────────────────────────────────────────────────
 export default function App() {
-  const [view,     setView]     = useState("home");
+  const [role,     setRole]     = useState(null); // null | "terapeuta" | "paciente"
   const [patients, setPatients] = useState([]);
   const [patient,  setPatient]  = useState(null);
   const [weekOff,  setWeekOff]  = useState(0);
   const [weekData, setWeekData] = useState({});
   const [openDay,  setOpenDay]  = useState(null);
   const [showAdd,  setShowAdd]  = useState(false);
-  const [form,     setForm]     = useState({ name: "", objective: "" });
+  const [form,     setForm]     = useState({ name: "", objective: "", pin: "" });
   const [ready,    setReady]    = useState(false);
   const [saving,   setSaving]   = useState(false);
+  const [view,     setView]     = useState("home");
 
   const saveTimer  = useRef(null);
   const patientRef = useRef(null);
   const weekKeyRef = useRef(null);
-
-  const weekKey = getWeekKey(weekOff);
+  const weekKey    = getWeekKey(weekOff);
 
   useEffect(() => { patientRef.current = patient; }, [patient]);
   useEffect(() => { weekKeyRef.current = weekKey;  }, [weekKey]);
 
-  // ── Carrega lista de pacientes ──────────────────────────────────────
   useEffect(() => {
-    (async () => {
-      try {
-        const q       = query(collection(db, "patients"), orderBy("since", "asc"));
-        const snap    = await getDocs(q);
-        const list    = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setPatients(list);
-      } catch (e) {
-        console.error("Erro ao carregar pacientes:", e);
-      }
+    if (role === "terapeuta") {
+      (async () => {
+        const snap = await getDocs(query(collection(db, "patients"), orderBy("since", "asc")));
+        setPatients(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setReady(true);
+      })();
+    } else if (role === "paciente" && patient) {
       setReady(true);
-    })();
-  }, []);
+    }
+  }, [role]);
 
-  // ── Carrega dados da semana quando muda paciente ou semana ──────────
   useEffect(() => {
     if (!patient) return;
     (async () => {
-      try {
-        const ref  = doc(db, "patients", patient.id, "weeks", weekKey);
-        const snap = await getDoc(ref);
-        setWeekData(snap.exists() ? snap.data().payload : {});
-      } catch (e) {
-        setWeekData({});
-      }
+      const snap = await getDoc(doc(db, "patients", patient.id, "weeks", weekKey));
+      setWeekData(snap.exists() ? snap.data().payload : {});
     })();
   }, [patient?.id, weekKey]);
 
-  // ── Salva semana com debounce de 800ms ──────────────────────────────
   function saveWD(newData) {
     setWeekData(newData);
     if (saveTimer.current) clearTimeout(saveTimer.current);
     setSaving(true);
     saveTimer.current = setTimeout(async () => {
-      const p  = patientRef.current;
-      const wk = weekKeyRef.current;
+      const p = patientRef.current; const wk = weekKeyRef.current;
       if (!p) return;
-      try {
-        await setDoc(
-          doc(db, "patients", p.id, "weeks", wk),
-          { payload: newData, updated_at: new Date().toISOString() },
-          { merge: true }
-        );
-      } catch (e) {
-        console.error("Erro ao salvar semana:", e);
-      }
+      await setDoc(doc(db, "patients", p.id, "weeks", wk), { payload: newData, updated_at: new Date().toISOString() }, { merge: true });
       setSaving(false);
     }, 800);
   }
 
-  // ── Adiciona paciente ───────────────────────────────────────────────
   async function addPatient() {
-    if (!form.name.trim()) return;
+    if (!form.name.trim() || form.pin.length !== 4) return;
     setSaving(true);
-    try {
-      const docRef = await addDoc(collection(db, "patients"), {
-        name:      form.name.trim(),
-        objective: form.objective.trim(),
-        since:     new Date().toISOString(),
-      });
-      setPatients((prev) => [...prev, { id: docRef.id, name: form.name.trim(), objective: form.objective.trim(), since: new Date().toISOString() }]);
-      setForm({ name: "", objective: "" });
-      setShowAdd(false);
-    } catch (e) {
-      console.error("Erro ao adicionar paciente:", e);
-    }
+    const ref = await addDoc(collection(db, "patients"), { name: form.name.trim(), objective: form.objective.trim(), pin: form.pin, since: new Date().toISOString() });
+    setPatients((prev) => [...prev, { id: ref.id, name: form.name.trim(), objective: form.objective.trim(), pin: form.pin, since: new Date().toISOString() }]);
+    setForm({ name: "", objective: "", pin: "" });
+    setShowAdd(false);
     setSaving(false);
   }
 
-  // ── Deleta paciente e todas as semanas dele ─────────────────────────
   async function delPatient(id) {
-    if (!confirm("Excluir este paciente e todos os registros?")) return;
-    try {
-      // 1. Deleta subcoleção de semanas
-      const weeksSnap = await getDocs(collection(db, "patients", id, "weeks"));
-      const batch     = writeBatch(db);
-      weeksSnap.docs.forEach((d) => batch.delete(d.ref));
-      // 2. Deleta o paciente
-      batch.delete(doc(db, "patients", id));
-      await batch.commit();
-      setPatients((prev) => prev.filter((p) => p.id !== id));
-      if (patient?.id === id) { setView("home"); setPatient(null); }
-    } catch (e) {
-      console.error("Erro ao deletar paciente:", e);
-    }
+    if (!confirm("Excluir este paciente?")) return;
+    const weeksSnap = await getDocs(collection(db, "patients", id, "weeks"));
+    const batch = writeBatch(db);
+    weeksSnap.docs.forEach((d) => batch.delete(d.ref));
+    batch.delete(doc(db, "patients", id));
+    await batch.commit();
+    setPatients((prev) => prev.filter((p) => p.id !== id));
   }
 
   function updateDay(dayKey, field, val) {
-    const nd = { ...weekData, [dayKey]: { ...(weekData[dayKey] || {}), [field]: val } };
-    saveWD(nd);
+    saveWD({ ...weekData, [dayKey]: { ...(weekData[dayKey] || {}), [field]: val } });
   }
 
   function updateReflection(field, val) {
-    const nd = { ...weekData, reflection: { ...(weekData.reflection || {}), [field]: val } };
-    saveWD(nd);
+    saveWD({ ...weekData, reflection: { ...(weekData.reflection || {}), [field]: val } });
   }
 
-  /* ── Render ─────────────────────────────────────────────────────── */
+  // Não logado
+  if (!role) {
+    return (
+      <>
+        <style>{`@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Fredoka+One&display=swap'); * { box-sizing: border-box; } body { margin: 0; } input, textarea, button { font-family: 'Nunito', sans-serif; }`}</style>
+        <LoginScreen
+          onLoginTerapeuta={() => { setRole("terapeuta"); }}
+          onLoginPaciente={(p) => { setRole("paciente"); setPatient(p); setView("week"); }}
+        />
+      </>
+    );
+  }
 
-  if (!ready) return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", fontFamily: "'Nunito', sans-serif", fontSize: 20, color: "#7c4dff" }}>
-      💜 Carregando...
-    </div>
-  );
+  if (!ready) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", fontFamily: "'Nunito', sans-serif", fontSize: 20, color: "#7c4dff" }}>💜 Carregando...</div>;
 
   return (
     <>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Fredoka+One&display=swap');
-        * { box-sizing: border-box; }
-        body { margin: 0; background: #ede0ff; }
-        input, textarea, button { font-family: 'Nunito', sans-serif; }
-        ::-webkit-scrollbar { width: 4px; }
-        ::-webkit-scrollbar-thumb { background: #c9b3ff; border-radius: 4px; }
-        ::-webkit-scrollbar-track { background: transparent; }
-      `}</style>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Fredoka+One&display=swap'); * { box-sizing: border-box; } body { margin: 0; background: #ede0ff; } input, textarea, button { font-family: 'Nunito', sans-serif; } ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: #c9b3ff; border-radius: 4px; }`}</style>
 
       <div style={{ fontFamily: "'Nunito', sans-serif", background: "#fff8f0", minHeight: "100vh", maxWidth: 560, margin: "0 auto", boxShadow: "0 0 48px rgba(0,0,0,0.12)" }}>
 
-        {view === "home" && (
-          <HomeView
-            patients={patients}
-            onSelect={(p) => { setPatient(p); setWeekOff(0); setView("week"); }}
-            onDelete={delPatient}
-            onAdd={() => setShowAdd(true)}
-          />
+        {role === "terapeuta" && view === "home" && (
+          <HomeView patients={patients} onSelect={(p) => { setPatient(p); setWeekOff(0); setView("week"); }} onDelete={delPatient} onAdd={() => setShowAdd(true)} onLogout={() => { setRole(null); setPatient(null); setView("home"); }} />
         )}
 
         {view === "week" && patient && (
-          <WeekView
-            patient={patient}
-            weekKey={weekKey}
-            weekOff={weekOff}
-            onWeekChange={(d) => setWeekOff((o) => o + d)}
-            weekData={weekData}
-            onOpenDay={setOpenDay}
-            onUpdateReflection={updateReflection}
-            onBack={() => { setView("home"); setPatient(null); setWeekData({}); }}
-            saving={saving}
-          />
+          <WeekView patient={patient} weekKey={weekKey} weekOff={weekOff} onWeekChange={(d) => setWeekOff((o) => o + d)} weekData={weekData} onOpenDay={setOpenDay} onUpdateReflection={updateReflection}
+            onBack={() => { if (role === "terapeuta") { setView("home"); setPatient(null); setWeekData({}); } else { setRole(null); setPatient(null); setView("home"); } }}
+            saving={saving} isTerapeuta={role === "terapeuta"} />
         )}
 
         {openDay && (
-          <DayModal
-            dayInfo={DAYS.find((d) => d.key === openDay)}
-            data={weekData[openDay] || {}}
-            onUpdate={(f, v) => updateDay(openDay, f, v)}
-            onClose={() => setOpenDay(null)}
-          />
+          <DayModal dayInfo={DAYS.find((d) => d.key === openDay)} data={weekData[openDay] || {}} onUpdate={(f, v) => updateDay(openDay, f, v)} onClose={() => setOpenDay(null)} />
         )}
 
         {showAdd && (
-          <NewPatientModal
-            form={form}
-            onChange={setForm}
-            onAdd={addPatient}
-            onClose={() => setShowAdd(false)}
-            saving={saving}
-          />
+          <NewPatientModal form={form} onChange={setForm} onAdd={addPatient} onClose={() => setShowAdd(false)} saving={saving} />
         )}
       </div>
     </>
